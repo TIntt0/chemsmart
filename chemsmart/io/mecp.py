@@ -257,7 +257,7 @@ class MECPFiles:
 
     @property
     def final_report(self):
-        return self.path("final_report.log")
+        return self.path("report.log")
 
     @property
     def frequencies(self):
@@ -439,6 +439,7 @@ class MECPFinalReport(MECPReportFile):
         analysis_source=None,
         quality_status=None,
         native_is_minimum=None,
+        native_quality_report=None,
     ):
         """Write the report for optimization and frequency-only jobs.
 
@@ -508,6 +509,8 @@ class MECPFinalReport(MECPReportFile):
                     f"significant_imaginary_modes={analysis.n_negative}\n"
                     f"frequency_file={label}_mecp_freq.log\n"
                 )
+            if native_quality_report:
+                output.write("\n" + native_quality_report + "\n")
             output.write(f"\n{self.GEOMETRY_HEADER}\n")
             for symbol, position in zip(symbols, np.asarray(positions)):
                 output.write(

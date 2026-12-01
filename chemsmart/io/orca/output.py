@@ -205,6 +205,43 @@ class ORCAOutput(ORCAFileMixin):
         return gaps
 
     @cached_property
+    def mecp_convergence(self):
+        """Values and tolerances from the last native optimization table.
+
+        Reset at each table so an incomplete final cycle cannot inherit
+        values from an earlier cycle or an unprojected SCF gradient.
+        """
+        names = {
+            "E diff. (SC)": "energy_diff",
+            "RMS gradient": "pgrad_rms",
+            "MAX gradient": "pgrad_max",
+            "RMS step": "disp_rms",
+            "MAX step": "disp_max",
+        }
+        values, thresholds = {}, {}
+        active = False
+        number = r"([-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?)"
+        pattern = re.compile(
+            r"^\s*(E diff\. \(SC\)|RMS gradient|MAX gradient|RMS step|MAX step)"
+            + r"\s+"
+            + number
+            + r"\s+"
+            + number
+            + r"\s+(?:YES|NO)\s*$"
+        )
+        for line in self.contents:
+            if "|Geometry convergence|" in line:
+                values, thresholds = {}, {}
+                active = True
+            if active and (match := pattern.match(line)):
+                key = names[match[1]]
+                values[key] = abs(float(match[2].replace("D", "E")))
+                thresholds[key] = float(match[3].replace("D", "E"))
+                if match[1] == "MAX step":
+                    active = False
+        return values, thresholds
+
+    @cached_property
     def mecp_optimization_steps(self):
         """Last explicit ORCA geometry optimization cycle, if reported."""
         pattern = re.compile(

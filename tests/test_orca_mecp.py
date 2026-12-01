@@ -821,6 +821,12 @@ def test_orca_mecp_quality_report(
     report = Path(report_path).read_text(encoding="utf-8")
 
     assert Path(report_path).name == "ch3o_ch2oh_mecp_report.log"
+    assert report_path == job.final_report_file
+    assert not (tmp_path / "ch3o_ch2oh_mecp_final_report.log").exists()
+    assert "Final geometry (Angstrom):" in report
+    assert "native_normal_termination=True" in report
+    assert "native_numfreq_completed=True" in report
+    assert job.final_report.fields["status"] == "COMPLETED"
     assert "CHEMSMART ORCA MECP quality report" in report
     assert "status=PASSED" in report
     assert "normal_termination=True" in report
@@ -1998,3 +2004,31 @@ def test_orca_checkpoint_cleanup_keeps_other_reference_sets(tmp_path):
     job._remove_checkpoint_set("reference")
     assert job._state_checkpoint_files == {("other", "A"): str(paths[2])}
     assert all(path.read_bytes() == b"orbitals" for path in paths)
+
+
+def test_native_convergence_uses_last_table(tmp_path):
+    from chemsmart.io.orca.output import ORCAOutput
+
+    path = tmp_path / "convergence.out"
+    path.write_text(
+        "|Geometry convergence|\n"
+        " RMS gradient 0.9 0.1 NO\n"
+        " MAX step 0.8 0.2 NO\n"
+        "|Geometry convergence|\n"
+        " E diff. (SC) -1.2D-05 2.0D-05 YES\n"
+        " RMS gradient 2.0E-05 3.0E-05 YES\n"
+        " MAX gradient 4.0E-05 1.0E-04 YES\n"
+        " RMS step 1.0E-04 6.0E-04 YES\n"
+        " MAX step 4.0E-04 1.0E-03 YES\n"
+        " RMS gradient 9.0 10.0 YES\n"
+    )
+    values, thresholds = ORCAOutput(str(path)).mecp_convergence
+    assert values == {
+        "energy_diff": 1.2e-5,
+        "pgrad_rms": 2e-5,
+        "pgrad_max": 4e-5,
+        "disp_rms": 1e-4,
+        "disp_max": 4e-4,
+    }
+    assert thresholds["pgrad_rms"] == 3e-5
+    assert thresholds["disp_max"] == 1e-3

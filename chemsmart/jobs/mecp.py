@@ -116,6 +116,7 @@ class MECPSeamMixin:
         self._state_checkpoint_files = {}
         self._last_spin_squared = {"A": None, "B": None}
         self._analytic_hessians = {}
+        self._native_quality_report = None
         self._final_report_context = None
         self._final_convergence_metrics = {}
         self._initial_seam_result = None
@@ -294,6 +295,17 @@ class MECPSeamMixin:
         else:
             metrics = self._final_convergence_metrics
             thresholds = self.settings.convergence_thresholds
+        if (
+            selected is None
+            and not frequency_only
+            and self.PROGRAM.lower() == "orca"
+        ):
+            native_output = self._output()
+            if native_output is not None:
+                thresholds = {
+                    **thresholds,
+                    **native_output.mecp_convergence[1],
+                }
         if frequency_only:
             outputs = (
                 analysis.state_output_files if analysis is not None else {}
@@ -342,6 +354,7 @@ class MECPSeamMixin:
             ),
             state_outputs=outputs,
             mode=mode,
+            native_quality_report=self._native_quality_report,
         )
         return self.final_report_file
 

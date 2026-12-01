@@ -146,7 +146,11 @@ class ORCAMECPJob(MECPSeamMixin, ORCAJob):
             self.molecule.positions / units.Bohr
         )
         self._last_seam_result = analysis
-        self._final_convergence_metrics = {"energy_diff": analysis.energy_diff}
+        native_output = self._output()
+        self._final_convergence_metrics = {
+            **(native_output.mecp_convergence[0] if native_output else {}),
+            "energy_diff": analysis.energy_diff,
+        }
         self.log_results(
             self._final_optimization_steps,
             analysis.energy_a,
@@ -443,7 +447,7 @@ class ORCAMECPJob(MECPSeamMixin, ORCAJob):
     @property
     def native_quality_report_file(self):
         """Path to the quality report for the initial native ORCA calculation."""
-        return os.path.join(self.folder, f"{self.label}_report.log")
+        return self.final_report_file
 
     def _write_native_quality_report(self, energy_gap_tolerance=None):
         """Write a concise quality report for a completed ORCA MECP job.
@@ -557,10 +561,15 @@ class ORCAMECPJob(MECPSeamMixin, ORCAJob):
                 for surface, path in self.native_frequency_files.items()
             )
 
+        # Namespace native checks so they cannot replace the selected result.
+        native_quality_report = "\n".join(
+            "native_" + line if "=" in line else line for line in lines
+        )
+        self._native_quality_report = native_quality_report
         with open(
             self.native_quality_report_file, "w", encoding="utf-8"
         ) as report:
-            report.write("\n".join(lines))
+            report.write(native_quality_report)
         logger.info(
             f"Wrote ORCA MECP quality report: {self.native_quality_report_file}"
         )
@@ -594,19 +603,22 @@ class ORCAMECPJob(MECPSeamMixin, ORCAJob):
                         if result.optimization_steps is not None
                         else "NA"
                     ),
-                    metrics={"energy_diff": result.energy_gap},
+                    metrics={
+                        **output.mecp_convergence[0],
+                        "energy_diff": result.energy_gap,
+                    },
                     thresholds={
                         **self.settings.convergence_thresholds,
                         "energy_diff": tolerance,
+                        **output.mecp_convergence[1],
                     },
                     state_outputs={"native": self.outputfile},
                     mode=self.settings.mode,
                     analysis_source="orca_native",
                     quality_status=status,
                     native_is_minimum=result.is_minimum,
+                    native_quality_report=native_quality_report,
                 )
-            elif os.path.isfile(self.final_report_file):
-                os.remove(self.final_report_file)
         return self.native_quality_report_file
 
     @property

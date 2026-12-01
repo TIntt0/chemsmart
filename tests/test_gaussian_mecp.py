@@ -505,9 +505,7 @@ def test_mecp_output_paths_follow_functional_layout(tmp_path):
         label="crossing",
     )
 
-    assert (
-        Path(job.final_report_file) == tmp_path / "crossing_final_report.log"
-    )
+    assert Path(job.final_report_file) == tmp_path / "crossing_report.log"
     assert Path(job.optimization_report_file) == (
         tmp_path / "crossing_optimization" / "crossing_report.log"
     )
