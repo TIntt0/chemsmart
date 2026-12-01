@@ -465,7 +465,9 @@ class ORCAMECPJob(MECPSeamMixin, ORCAJob):
             return None
 
         tolerance = (
-            self.DEFAULT_ENERGY_GAP_TOLERANCE
+            output.mecp_convergence[1].get(
+                "energy_diff", self.DEFAULT_ENERGY_GAP_TOLERANCE
+            )
             if energy_gap_tolerance is None
             else float(energy_gap_tolerance)
         )
@@ -609,8 +611,8 @@ class ORCAMECPJob(MECPSeamMixin, ORCAJob):
                     },
                     thresholds={
                         **self.settings.convergence_thresholds,
-                        "energy_diff": tolerance,
                         **output.mecp_convergence[1],
+                        "energy_diff": tolerance,
                     },
                     state_outputs={"native": self.outputfile},
                     mode=self.settings.mode,

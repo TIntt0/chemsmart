@@ -1630,7 +1630,9 @@ def test_orca_native_report_explains_incomplete_results(
         state_2_imaginary_frequencies=(),
     )
     monkeypatch.setattr(
-        job, "_output", lambda: SimpleNamespace(mecp_result=result)
+        job,
+        "_output",
+        lambda: SimpleNamespace(mecp_result=result, mecp_convergence=({}, {})),
     )
     text = open(job._write_native_quality_report(), encoding="utf-8").read()
     assert f"status={expected}" in text
@@ -1872,7 +1874,10 @@ def test_orca_quality_report_rejects_invalid_tolerance_and_missing_summary(
     tmp_path,
 ):
     job = make_bare(
-        ORCAMECPJob, _output=lambda: SimpleNamespace(mecp_result=None)
+        ORCAMECPJob,
+        _output=lambda: SimpleNamespace(
+            mecp_result=None, mecp_convergence=({}, {})
+        ),
     )
     with pytest.raises(ValueError, match="must be positive"):
         job._write_native_quality_report(0)
@@ -2032,3 +2037,32 @@ def test_native_convergence_uses_last_table(tmp_path):
     }
     assert thresholds["pgrad_rms"] == 3e-5
     assert thresholds["disp_max"] == 1e-3
+
+
+def test_quality_report_uses_native_energy_gap_threshold(
+    tmp_path, orca_jobrunner_no_scratch, mecp_case, monkeypatch
+):
+    from chemsmart.io.orca.output import ORCAOutput
+
+    job = ORCAMECPJob.from_filename(
+        filename=str(
+            Path(
+                "tests/data/ORCATests/inputs/xyz/ch3o_ch2oh_mecp.xyz"
+            ).resolve()
+        ),
+        settings=make_orca_mecp_settings(
+            charge=1, multiplicity1=3, multiplicity2=1, mode="numfreq"
+        ),
+        label="native_tolerance",
+        jobrunner=orca_jobrunner_no_scratch,
+    )
+    job.set_folder(str(tmp_path))
+    shutil.copy(mecp_case("ch3o_ch2oh_numfreq"), job.outputfile)
+    monkeypatch.setattr(
+        ORCAOutput,
+        "mecp_convergence",
+        property(lambda self: ({}, {"energy_diff": 2e-5})),
+    )
+    report = Path(job.log_results()).read_text()
+    assert "native_energy_gap_tolerance=0.00002000" in report
+    assert "threshold=2.000000e-05 Hartree" in report
