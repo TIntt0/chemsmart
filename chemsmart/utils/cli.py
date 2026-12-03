@@ -343,10 +343,7 @@ class CtxObjArguments:
                 continue
             emitted.add(param.name)
             if isinstance(param, click.Argument):
-                items = (value,) if param.nargs == 1 else value
-                arguments.extend(
-                    self._plugin_value(param, item) for item in items
-                )
+                arguments.extend(self._plugin_values(param, value))
                 continue
             spelling = next(
                 (opt for opt in param.opts if opt.startswith("--")),
@@ -377,26 +374,35 @@ class CtxObjArguments:
                 chunks = value if param.multiple else (value,)
                 for chunk in chunks:
                     options.append(spelling)
-                    items = (chunk,) if param.nargs == 1 else chunk
-                    options.extend(
-                        self._plugin_value(param, item) for item in items
-                    )
+                    options.extend(self._plugin_values(param, chunk))
         if any(value.startswith("-") for value in arguments):
             arguments.insert(0, "--")
         return [command["name"], *options, *arguments]
 
+    def _plugin_values(self, param, value):
+        """Serialize a parameter using each tuple element's Click type."""
+        items = (value,) if param.nargs == 1 else value
+        types = (
+            param.type.types
+            if isinstance(param.type, click.Tuple)
+            else (param.type,) * len(items)
+        )
+        return [
+            self._plugin_value(kind, item) for kind, item in zip(types, items)
+        ]
+
     @staticmethod
-    def _plugin_value(param, value):
+    def _plugin_value(param_type, value):
         """Serialize Click input, keeping file paths valid on compute nodes."""
-        if isinstance(param.type, click.DateTime) and hasattr(
+        if isinstance(param_type, click.DateTime) and hasattr(
             value, "strftime"
         ):
-            return value.strftime(param.type.formats[0])
-        if isinstance(param.type, click.File):
+            return value.strftime(param_type.formats[0])
+        if isinstance(param_type, click.File):
             value = getattr(value, "name", value)
             return "-" if value == "-" else os.path.abspath(value)
-        if isinstance(param.type, click.Path) and param.type.resolve_path:
-            if value == "-" and param.type.allow_dash:
+        if isinstance(param_type, click.Path) and param_type.resolve_path:
+            if value == "-" and param_type.allow_dash:
                 return value
             return os.path.realpath(value)
         return str(value)

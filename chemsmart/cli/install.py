@@ -36,17 +36,14 @@ def bootstrap_command(name):
             raise click.ClickException(
                 "Plugin installation failed; see pip output."
             ) from exc
-        click.echo(
-            f"Installed. Run chemsmart install {name} --help for plugin options."
-        )
+        click.echo(f"Installed {name}. Use --upgrade to update this plugin.")
 
     bootstrap.help = (
         AVAILABLE_PLUGINS[name]["description"]
         + ". Install from "
         + AVAILABLE_PLUGINS[name]["requirement"]
         + ". "
-        "After installation, its own command provides "
-        "additional options. Use --source DIRECTORY for local source."
+        "Use --upgrade to update or --source DIRECTORY for local source."
     )
     return bootstrap
 
@@ -77,8 +74,22 @@ class PluginInstallGroup(click.Group):
             )
         if matches:
             try:
-                return matches[0].load()
+                command = matches[0].load()
+                if not isinstance(command, click.Command):
+                    raise TypeError("installer must be a Click Command")
+                if command.name != name:
+                    raise ValueError(
+                        "installer command name must match entry point"
+                    )
+                return command
             except Exception as exc:
+                if name in AVAILABLE_PLUGINS:
+                    click.echo(
+                        f"Cannot load {name} installer: {exc}. "
+                        "Using host installer for package repair.",
+                        err=True,
+                    )
+                    return bootstrap_command(name)
                 raise click.ClickException(
                     f"Cannot load {name} installer: {exc}"
                 ) from exc
@@ -94,4 +105,5 @@ def install():
     Available plugins are listed even before installation. Select a plugin
     to install from its registered source, e.g. chemsmart install ml.
     Installed plugins supply their own options and help.
+    If a catalogue plugin cannot load, the host installer supports repair.
     """

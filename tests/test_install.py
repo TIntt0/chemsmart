@@ -3,7 +3,7 @@
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import click
 from click.testing import CliRunner
@@ -29,7 +29,7 @@ class TestInstall(unittest.TestCase):
         )
 
     def test_plugin_command(self):
-        @click.command()
+        @click.command(name="example")
         def custom():
             click.echo("plugin-owned help and behavior")
 
@@ -55,4 +55,40 @@ class TestInstall(unittest.TestCase):
         with patch("chemsmart.cli.install.subprocess.run") as run:
             result = CliRunner().invoke(install, ["unknown"])
         self.assertNotEqual(result.exit_code, 0)
+        run.assert_not_called()
+
+    def test_broken_installed_ml_can_be_upgraded(self):
+        entry = SimpleNamespace(
+            name="ml", load=Mock(side_effect=ImportError("missing dependency"))
+        )
+        with patch("chemsmart.cli.install.entry_points", return_value=[entry]):
+            with patch("chemsmart.cli.install.subprocess.run") as run:
+                result = CliRunner().invoke(install, ["ml", "--upgrade"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        entry.load.assert_called_once()
+        self.assertIn("--upgrade", run.call_args.args[0])
+
+    def test_invalid_installer_is_rejected(self):
+        for command in (object(), click.Command("wrong")):
+            entry = SimpleNamespace(name="example", load=lambda: command)
+            with patch(
+                "chemsmart.cli.install.entry_points", return_value=[entry]
+            ):
+                result = CliRunner().invoke(install, ["example"])
+            self.assertNotEqual(result.exit_code, 0)
+            self.assertIn("Cannot load example installer", result.output)
+
+    def test_installed_ml_keeps_model_options(self):
+        callback = Mock()
+        command = click.Command(
+            "ml",
+            callback=callback,
+            params=[click.Option(["--model", "-m"])],
+        )
+        entry = SimpleNamespace(name="ml", load=lambda: command)
+        with patch("chemsmart.cli.install.entry_points", return_value=[entry]):
+            with patch("chemsmart.cli.install.subprocess.run") as run:
+                result = CliRunner().invoke(install, ["ml", "-m", "mace"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        callback.assert_called_once_with(model="mace")
         run.assert_not_called()

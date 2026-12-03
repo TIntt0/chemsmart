@@ -1,4 +1,3 @@
-import importlib.metadata
 import sys
 from types import SimpleNamespace
 
@@ -9,56 +8,15 @@ from click.testing import CliRunner
 from chemsmart.cli import plugins
 from chemsmart.utils.cli import CtxObjArguments, MyGroup
 from chemsmart.utils.mixins import RegistryMixin
-
-
-@pytest.fixture(autouse=True)
-def clear_cache():
-    plugins.discover.cache_clear()
-    yield
-    plugins.discover.cache_clear()
-
-
-@pytest.fixture
-def shared_plugin(tmp_path, monkeypatch):
-    """Real modules exercise Python's package cache and shared class identity."""
-    name = "fixture_shared_plugin"
-    package = tmp_path / name
-    package.mkdir()
-    (package / "__init__.py").write_text("")
-    (package / "shared.py").write_text(
-        "from chemsmart.utils.mixins import RegistryMixin\n"
-        "class Shared(RegistryMixin):\n"
-        "    pass\n"
-    )
-    (package / "good.py").write_text(
-        "from . import shared\n"
-        "import click\n"
-        "good = click.Command('good')\n"
-        "good.chemsmart_classes = (shared.Shared,)\n"
-    )
-    before = list(RegistryMixin._REGISTRY)
-    monkeypatch.syspath_prepend(str(tmp_path))
-
-    def discover(names, strict=False):
-        entries = importlib.metadata.EntryPoints(
-            importlib.metadata.EntryPoint(
-                name=entry,
-                value=f"{name}.{entry}:{entry}",
-                group=plugins.JOB_COMMANDS,
-            )
-            for entry in names
-        )
-        monkeypatch.setattr(
-            plugins.importlib.metadata, "entry_points", lambda: entries
-        )
-        plugins.discover.cache_clear()
-        return plugins.discover(plugins.JOB_COMMANDS, strict=strict)
-
-    yield name, package, discover
-    RegistryMixin._REGISTRY[:] = before
-    for module in list(sys.modules):
-        if module == name or module.startswith(name + "."):
-            sys.modules.pop(module)
+from tests.helpers import (
+    LazyPluginTestGroup,
+    PluginTestEntries,
+    plugin_test_arguments,
+    plugin_test_leaf,
+    plugin_test_nested_noop,
+    plugin_test_noop,
+    plugin_test_transform,
+)
 
 
 @pytest.mark.parametrize("failure", ["import", "invalid", "declaration"])
@@ -138,24 +96,8 @@ def test_existing_command_cannot_be_overwritten(monkeypatch):
 
 
 def test_discovery_is_sorted_and_skips_broken(monkeypatch, caplog):
-    class Entry:
-        def __init__(self, name, broken=False):
-            self.name = name
-            self.value = name
-            self.dist = SimpleNamespace(name="example")
-            self.broken = broken
-
-        def load(self):
-            if self.broken:
-                raise ImportError("missing dependency")
-            return click.Command(self.name)
-
-    class Entries:
-        def select(self, **kwargs):
-            return [Entry("z"), Entry("bad", True), Entry("a")]
-
     monkeypatch.setattr(
-        plugins.importlib.metadata, "entry_points", lambda: Entries()
+        plugins.importlib.metadata, "entry_points", lambda: PluginTestEntries()
     )
     assert [c.name for c in plugins.discover(plugins.JOB_COMMANDS)] == [
         "a",
@@ -203,18 +145,14 @@ def test_job_plugin_accepts_plain_click_command(monkeypatch):
 def test_host_records_and_replays_nested_job_parameters(tmp_path):
     calls = []
 
-    @click.group(cls=MyGroup)
-    def sub():
-        pass
+    sub = click.group("sub", cls=MyGroup)(plugin_test_noop)
 
     @click.group("example")
     @click.option("--project", "-p", type=click.Path(resolve_path=True))
     def example(project):
         calls.append(project)
 
-    @example.group("example")
-    def nested():
-        pass
+    nested = example.group("example")(plugin_test_nested_noop)
 
     @nested.command()
     @click.argument("filename")
@@ -229,12 +167,7 @@ def test_host_records_and_replays_nested_job_parameters(tmp_path):
     def train(**values):
         calls.append(values)
 
-    @sub.result_callback()
-    @click.pass_context
-    def arguments(ctx, result):
-        return CtxObjArguments(
-            ctx.obj["subcommand"], "sub"
-        ).reconstruct_command_line()
+    sub.result_callback()(click.pass_context(plugin_test_arguments))
 
     # run/sub share the command: repeated adaptation must not add wrappers.
     plugins._record_job_command(example)
@@ -276,19 +209,11 @@ def test_host_records_and_replays_nested_job_parameters(tmp_path):
 
 
 def test_host_records_lazy_plugin_commands():
-    class LazyGroup(click.Group):
-        def get_command(self, ctx, name):
-            return leaf if name == "dynamic" else None
+    leaf = click.command("dynamic")(
+        click.option("--value")(click.pass_context(plugin_test_leaf))
+    )
 
-    @click.command("dynamic")
-    @click.option("--value")
-    @click.pass_context
-    def leaf(ctx, value):
-        return CtxObjArguments(
-            ctx.obj["subcommand"]
-        ).reconstruct_command_line()
-
-    command = LazyGroup("lazy")
+    command = LazyPluginTestGroup("lazy", leaf)
     plugins._record_job_command(command)
     result = CliRunner().invoke(
         command, ["dynamic", "--value", "x"], standalone_mode=False
@@ -311,9 +236,7 @@ def test_plugin_replay_preserves_callbacks_defaults_and_click_types(
     (tmp_path / "input.txt").write_text("contents")
     calls = []
 
-    def transform(ctx, param, value):
-        ctx.params["derived"] = "from callback"
-        return value * 2
+    transform = plugin_test_transform
 
     @click.command()
     @click.option(

@@ -16,6 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 from textwrap import dedent
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import click
@@ -1840,3 +1841,66 @@ def rdkit_embed_and_optimize(smiles, seed=1):
     AllChem.EmbedMolecule(mol, params)
     AllChem.UFFOptimizeMolecule(mol)
     return mol
+
+
+# CLI plugin discovery and replay support.
+
+
+class PluginTestEntry:
+    def __init__(self, name, broken=False):
+        self.name = name
+        self.value = name
+        self.dist = SimpleNamespace(name="example")
+        self.broken = broken
+
+    def load(self):
+        if self.broken:
+            raise ImportError("missing dependency")
+        return click.Command(self.name)
+
+
+class PluginTestEntries:
+    def select(self, **kwargs):
+        return [
+            PluginTestEntry("z"),
+            PluginTestEntry("bad", True),
+            PluginTestEntry("a"),
+        ]
+
+
+class LazyPluginTestGroup(click.Group):
+    """Resolve a command lazily without registering it in commands."""
+
+    def __init__(self, name, leaf):
+        super().__init__(name)
+        self.leaf = leaf
+
+    def get_command(self, ctx, name):
+        return self.leaf if name == "dynamic" else None
+
+
+def plugin_test_noop():
+    pass
+
+
+def plugin_test_nested_noop():
+    pass
+
+
+def plugin_test_arguments(ctx, result):
+    from chemsmart.utils.cli import CtxObjArguments
+
+    return CtxObjArguments(
+        ctx.obj["subcommand"], "sub"
+    ).reconstruct_command_line()
+
+
+def plugin_test_leaf(ctx, value):
+    from chemsmart.utils.cli import CtxObjArguments
+
+    return CtxObjArguments(ctx.obj["subcommand"]).reconstruct_command_line()
+
+
+def plugin_test_transform(ctx, param, value):
+    ctx.params["derived"] = "from callback"
+    return value * 2

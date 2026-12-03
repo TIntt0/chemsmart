@@ -7,6 +7,7 @@ importing. Plain stub classes and helper functions live in
 """
 
 pytest_plugins = [
+    "tests.fixtures.plugins",
     "tests.fixtures.io",
     "tests.fixtures.thermochemistry",
     "tests.fixtures.cli",

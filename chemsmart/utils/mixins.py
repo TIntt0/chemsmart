@@ -1899,6 +1899,22 @@ class RegistryMixin(metaclass=RegistryMeta):
             _defer_plugin_registration.reset(token)
 
     @classmethod
+    def register_classes(cls, classes):
+        """Activate validated subclasses, preserving registration order."""
+        classes = tuple(classes)
+        if any(
+            not isinstance(candidate, type)
+            or candidate is cls
+            or not issubclass(candidate, cls)
+            or not candidate.REGISTERABLE
+            for candidate in classes
+        ):
+            raise ValueError("Expected registerable subclasses.")
+        for candidate in classes:
+            if candidate not in cls._REGISTRY:
+                cls._REGISTRY.append(candidate)
+
+    @classmethod
     def subclasses(cls, allow_abstract=False):
         """
         Get all registered subclasses of this class.

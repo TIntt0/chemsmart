@@ -144,9 +144,7 @@ def discover(
             classes = _declared_classes(command)
             if group == JOB_COMMANDS:
                 _record_job_command(command)
-            for cls in classes:
-                if cls not in RegistryMixin._REGISTRY:
-                    RegistryMixin._REGISTRY.append(cls)
+            RegistryMixin.register_classes(classes)
             commands.append(command)
         except Exception as error:
             if strict:
